@@ -1,0 +1,202 @@
+openapi: 3.0.1
+info:
+  title: API Escaletas TVU
+  description: OpenAPI parcial generado a partir del backend (documentación base para el Capítulo 4.2 - Compatibilidad).
+  version: "1.0"
+servers:
+  - url: http://localhost:3000
+paths:
+  /ping:
+    get:
+      summary: Ping de salud simple
+      responses:
+        '200':
+          description: OK
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: pong
+
+  /auth/login:
+    post:
+      summary: Login de usuario
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginDto'
+      responses:
+        '200':
+          description: Token y datos del usuario
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+        '401':
+          description: Credenciales inválidas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /export/escaleta/{id}:
+    get:
+      summary: Exportar escaleta por plantilla
+      tags: [Export]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pdf, docx]
+            default: pdf
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Archivo generado (servidor retorna ruta/archivo)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportResponse'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /export/escaleta/{id}/custom:
+    post:
+      summary: Exportar escaleta con configuración custom desde frontend
+      tags: [Export]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pdf, docx]
+            default: pdf
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportCustomDto'
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Archivo generado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    LoginDto:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    User:
+      type: object
+      properties:
+        id_usuario:
+          type: integer
+        nombre:
+          type: string
+        email:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+
+    LoginResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        user:
+          $ref: '#/components/schemas/User'
+
+    ExportCustomDto:
+      type: object
+      properties:
+        titulo:
+          type: string
+        subtitulo:
+          type: string
+        columnas:
+          type: array
+          items:
+            type: object
+            properties:
+              key:
+                type: string
+              titulo:
+                type: string
+              ancho:
+                type: number
+
+    ExportResponse:
+      type: object
+      properties:
+        message:
+          type: string
+        file:
+          type: string
+          description: Ruta en servidor al archivo generado (ej: ./exports/escaleta_1.pdf)
+
+    ErrorResponse:
+      type: object
+      properties:
+        statusCode:
+          type: integer
+        message:
+          oneOf:
+            - type: string
+            - type: array
+          items: {}
+        error:
+          type: string
+
+  responses:
+    Forbidden:
+      description: Forbidden
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFound:
+      description: Not Found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'

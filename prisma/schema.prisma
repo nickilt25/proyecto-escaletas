@@ -1,0 +1,320 @@
+// ------------------------------------------------------
+// Prisma Schema - Sistema de Gestión de Programas TV
+// ------------------------------------------------------
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql" // Cambia según tu motor (mysql, sqlite, etc.)
+  url      = env("DATABASE_URL") 
+}
+
+// ------------------------------------------------------
+// 🧩 ENTIDADES BASE
+// ------------------------------------------------------
+
+model Usuario {
+  id_usuario      Int              @id @default(autoincrement())
+  nombre          String
+  apellido        String
+  email           String           @unique
+  contraseña      String
+  estado          String           @default("activo") // activo / inactivo
+  fecha_creacion  DateTime         @default(now())
+
+  reset_token           String?     // 🔹 token de recuperación
+  reset_token_expires   DateTime?   // 🔹 expiración del token (1h)
+
+  // Relaciones
+  roles           UsuarioRol[]
+  programas       UsuarioPrograma[]
+  plantillas      Plantilla[]
+  escaletas       Escaleta[]
+  historiales     Historial[]
+  permisos        UsuarioPermiso[]
+  versiones_E     EscaletaVersion[]
+
+  @@map("usuario")
+}
+
+model Rol {
+  id_rol          Int            @id @default(autoincrement())
+  nombre_rol      String         @unique
+  descripcion     String?
+
+  // Relaciones
+  usuarios        UsuarioRol[]
+  permisos        RolPermiso[]
+
+  @@map("rol")
+}
+
+model Permiso {
+  id_permiso      Int            @id @default(autoincrement())
+  nombre_permiso  String         @unique
+  descripcion     String?
+
+  // Relaciones
+  roles           RolPermiso[]
+  usuarios        UsuarioPermiso[]
+
+  @@map("permiso")
+}
+
+// ------------------------------------------------------
+// 🔐 RELACIONES INTERMEDIAS
+// ------------------------------------------------------
+
+model UsuarioRol {
+  id_usuario      Int
+  id_rol          Int
+  es_activo       Boolean         @default(true)
+  fecha_asignacion DateTime       @default(now())
+
+  usuario         Usuario         @relation(fields: [id_usuario], references: [id_usuario])
+  rol             Rol             @relation(fields: [id_rol], references: [id_rol])
+
+  @@id([id_usuario, id_rol])
+  @@map("usuario_rol")
+}
+
+model UsuarioPermiso {
+  id_usuario      Int
+  id_permiso      Int
+  tipo            String          // asignado / revocado
+  fecha_asignacion DateTime       @default(now())
+
+  usuario         Usuario         @relation(fields: [id_usuario], references: [id_usuario])
+  permiso         Permiso         @relation(fields: [id_permiso], references: [id_permiso])
+
+  @@id([id_usuario, id_permiso])
+  @@map("usuario_permiso")
+}
+
+model RolPermiso {
+  id_rol          Int
+  id_permiso      Int
+
+  rol             Rol             @relation(fields: [id_rol], references: [id_rol])
+  permiso         Permiso         @relation(fields: [id_permiso], references: [id_permiso])
+
+  @@id([id_rol, id_permiso])
+  @@map("rol_permiso")
+}
+
+// ------------------------------------------------------
+// 🎬 PROGRAMAS Y RELACIONES
+// ------------------------------------------------------
+
+model Programa {
+  id_programa     Int                @id @default(autoincrement())
+  nombre          String
+  descripcion     String?
+  tipo            String
+  estado          String             @default("activo")
+  duracion        Int
+  frecuencia      String             // diaria / semanal / mensual
+  fecha_creacion  DateTime           @default(now())
+
+  // Relaciones
+  usuarios        UsuarioPrograma[]
+  presentadores   PresentadorPrograma[]
+  plantillas      Plantilla[]
+  escaletas       Escaleta[]
+
+  @@map("programa")
+}
+
+model UsuarioPrograma {
+  id_usuario      Int
+  id_programa     Int
+  rol_en_programa String
+  fecha_asignacion DateTime          @default(now())
+
+  usuario         Usuario            @relation(fields: [id_usuario], references: [id_usuario])
+  programa        Programa           @relation(fields: [id_programa], references: [id_programa])
+
+  @@id([id_usuario, id_programa])
+  @@map("usuario_programa")
+}
+
+// ------------------------------------------------------
+// 🧱 PLANTILLAS Y ESCALETAS
+// ------------------------------------------------------
+
+model Plantilla {
+  id_plantilla        Int           @id @default(autoincrement())
+  nombre              String
+  descripcion         String?
+  version             Int           @default(1)
+  estructura          Json
+  estado              String        @default("activa")
+  es_global           Boolean       @default(false)
+  fecha_creacion      DateTime      @default(now())
+  actualizado_en      DateTime      @updatedAt
+
+  creado_por          Int
+  id_programa         Int?
+  id_plantilla_origen Int?
+
+  // Relaciones
+  creador             Usuario       @relation(fields: [creado_por], references: [id_usuario])
+  programa            Programa?     @relation(fields: [id_programa], references: [id_programa])
+  escaletas           Escaleta[]
+  historiales         Historial[]
+
+  origen              Plantilla?    @relation("PlantillaDerivada", fields: [id_plantilla_origen], references: [id_plantilla])
+  derivadas           Plantilla[]   @relation("PlantillaDerivada")
+
+  @@map("plantilla")  // 🔴 IMPORTANTE: forzar a usar tabla public.plantilla
+}
+
+model Escaleta {
+  id_escaleta         Int           @id @default(autoincrement())
+  nombre              String
+  fecha_emision       DateTime
+  hora_inicio         DateTime
+  hora_fin            DateTime
+  version             Int
+  duracion_total      Int
+  estado              String         // Borrador / Revisión / Aceptada
+  fecha_creacion      DateTime       @default(now())
+  fecha_actualizacion DateTime       @updatedAt
+
+  id_programa         Int
+  id_plantilla        Int?
+  creada_por          Int
+
+  programa            Programa       @relation(fields: [id_programa], references: [id_programa])
+  plantilla           Plantilla?     @relation(fields: [id_plantilla], references: [id_plantilla])
+  creador             Usuario        @relation(fields: [creada_por], references: [id_usuario])
+  segmentos           Segmento[]
+  historiales         Historial[]
+  versiones_E         EscaletaVersion[]
+
+  @@map("escaleta")
+}
+
+model EscaletaVersion {
+  id_version       Int      @id @default(autoincrement())
+  id_escaleta      Int
+  version          Int
+  snapshot         Json
+  fecha            DateTime @default(now())
+  creado_por       Int
+
+  escaleta         Escaleta @relation(fields: [id_escaleta], references: [id_escaleta])
+  usuario          Usuario  @relation(fields: [creado_por], references: [id_usuario])
+
+  @@unique([id_escaleta, version])
+  @@map("escaleta_version")
+}
+
+
+// ------------------------------------------------------
+// 🎞️ SEGMENTOS Y PARTICIPANTES
+// ------------------------------------------------------
+
+model Segmento {
+  id_segmento        Int              @id @default(autoincrement())
+  orden              Int
+  titulo             String
+  tipo_contenido     String
+  descripcion        String?
+  duracion           Int
+  observaciones      String?
+  id_escaleta        Int
+
+  escaleta           Escaleta         @relation(fields: [id_escaleta], references: [id_escaleta])
+  presentadores      SegmentoPresentador[]
+  invitados          SegmentoInvitado[]
+
+  @@map("segmento")
+}
+
+model Presentador {
+  id_presentador     Int               @id @default(autoincrement())
+  nombre             String
+  tipo               String            // conductor / reportero / notero
+  estado             String            @default("activo")
+  contacto           String?
+
+  programas          PresentadorPrograma[]
+  segmentos          SegmentoPresentador[]
+
+  @@map("presentador")
+}
+
+model Invitado {
+  id_invitado        Int               @id @default(autoincrement())
+  nombre_invitado    String
+  tipo               String            // virtual / presencial / telefónico
+  cargo              String
+  contacto           String
+
+  segmentos          SegmentoInvitado[]
+
+  @@map("invitado")
+}
+
+model SegmentoPresentador {
+  id_segmento        Int
+  id_presentador     Int
+  rol_en_segmento    String
+
+  segmento           Segmento          @relation(fields: [id_segmento], references: [id_segmento])
+  presentador        Presentador       @relation(fields: [id_presentador], references: [id_presentador])
+
+  @@id([id_segmento, id_presentador])
+  @@map("segmento_presentador")
+}
+
+model SegmentoInvitado {
+  id_segmento        Int
+  id_invitado        Int
+  fecha_entrevista   DateTime
+  tema               String
+
+  segmento           Segmento          @relation(fields: [id_segmento], references: [id_segmento])
+  invitado           Invitado          @relation(fields: [id_invitado], references: [id_invitado])
+
+  @@id([id_segmento, id_invitado, fecha_entrevista])
+  @@map("segmento_invitado")
+}
+
+model PresentadorPrograma {
+  id_presentador     Int
+  id_programa        Int
+  estado             String
+
+  presentador        Presentador       @relation(fields: [id_presentador], references: [id_presentador])
+  programa           Programa          @relation(fields: [id_programa], references: [id_programa])
+
+  @@id([id_presentador, id_programa])
+  @@map("presentador_programa")
+}
+
+// ------------------------------------------------------
+// 🕓 HISTORIAL
+// ------------------------------------------------------
+
+model Historial {
+  id_historial       Int              @id @default(autoincrement())
+  modulo             String
+  entidad_afectada   String
+  accion             String           // crear, editar, eliminar, aprobar, exportar
+  detalle            Json
+  fecha              DateTime         @default(now())
+
+  id_usuario         Int
+  id_escaleta        Int?
+  id_plantilla       Int?
+
+  usuario            Usuario          @relation(fields: [id_usuario], references: [id_usuario])
+  escaleta           Escaleta?        @relation(fields: [id_escaleta], references: [id_escaleta])
+  plantilla          Plantilla?       @relation(fields: [id_plantilla], references: [id_plantilla])
+
+  @@map("historial")
+}
